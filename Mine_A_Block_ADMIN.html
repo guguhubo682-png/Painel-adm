@@ -102,6 +102,21 @@ input:focus{border-color:var(--ac)}
   <div id="raros" class="lista"><span class="mut">Ninguém ainda.</span></div>
  </section>
  <section class="card" style="margin-top:12px">
+  <h2>🎙️ Quem pode falar no chat</h2>
+  <div class="row"><button class="sm" id="cmodo" style="flex:1">…</button></div>
+  <p class="mut" id="cmodot" style="margin:8px 0 0"></p>
+  <label>Falar como ADM (só você, aparece em vermelho 👑)</label>
+  <div class="row"><input id="cmsg" maxlength="120" placeholder="Mensagem para o chat"><button class="pri" id="cmsgb">Enviar</button></div>
+  <label>Liberar jogador para falar (ID)</label>
+  <div class="row"><input id="lib" maxlength="6" placeholder="ID" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="sm" id="libb">Liberar</button></div>
+  <div id="liblist" class="lista" style="margin-top:8px"></div>
+  <label>Bloquear jogador (ID) — não fala nem no modo "todos"</label>
+  <div class="row"><input id="blq" maxlength="6" placeholder="ID" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="sm" id="blqb">Bloquear</button></div>
+  <div id="blqlist" class="lista" style="margin-top:8px"></div>
+  <label>Emoji para todos verem (lobby e chat)</label>
+  <div class="row" id="emj" style="flex-wrap:wrap"></div>
+ </section>
+ <section class="card" style="margin-top:12px">
   <h2>💬 Chat do jogo</h2>
   <div id="chat" class="lista"><span class="mut">Sem mensagens.</span></div>
  </section>
@@ -180,7 +195,7 @@ const lRaro=v=>quando(v.ts)+" · "+(v.n||"sem apelido")+" (ID "+v.id+") · "+v.b
 const lChat=v=>(v.n||"?")+" ("+v.id+"): "+v.m;
 lChat.extra=(e,k,v)=>{
  const usar=document.createElement("button"),x=document.createElement("button");usar.className=x.className="sm";usar.textContent="ID";x.textContent="✕";
- usar.onclick=()=>{$("pid").value=v.id||"";pidTxt();$("pid").scrollIntoView({block:"center"})};
+ usar.onclick=()=>{$("pid").value=v.id||"";$("lib").value=v.id||"";$("blq").value=v.id||"";pidTxt();$("pid").scrollIntoView({block:"center"})};
  x.onclick=async()=>{x.disabled=true;try{await api("chat/"+encodeURIComponent(k)+".json",{method:"DELETE"});e.remove()}catch(er){x.disabled=false;alert(er.message)}};
  const g=document.createElement("span");g.style.cssText="display:flex;gap:5px";g.append(usar,x);e.appendChild(g)};
 /* ===== LOBBY ===== */
@@ -205,8 +220,29 @@ $("lfim").onclick=async()=>{if(!lsid){lmsg("Abra o lobby primeiro.");return}if($
 setInterval(async()=>{if($("panel").hidden||document.hidden)return;try{const st=await api("lobby/estado.json");if(!st||st.s!=="aberto")return;lsid=st.sid;const p=await api("lobby/p.json")||{};if(!mic)lmsg("Lobby aberto: "+Object.keys(p).length+" pessoa(s).");else lmsg("No ar para "+Object.keys(p).length+" pessoa(s).")}catch(e){}},5000);
 function atualizar(){if($("panel").hidden||document.hidden)return;lista("raros","Ninguém ainda.",lRaro);lista("chat","Sem mensagens.",lChat)}
 setInterval(atualizar,5000);
+/* ===== CHAT: quem pode falar ===== */
+const EMJ=["❤️","😂","🔥","👏","😮","🎉","⛏️","💎"],okId=v=>/^[A-Z2-9]{6}$/.test(v);
+let ccfg={modo:"adm",lib:{},blq:{}};
+async function cLer(){try{const v=await api("chatcfg.json")||{};ccfg={modo:v.modo==="todos"?"todos":"adm",lib:v.lib||{},blq:v.blq||{}};cDesenha()}catch(e){$("cmodot").textContent=e.message}}
+function cLista(no,obj,rot){const box=$(no),ks=Object.keys(obj);box.innerHTML="";
+ if(!ks.length){const s=document.createElement("span");s.className="mut";s.textContent="Ninguém.";box.appendChild(s);return}
+ ks.forEach(k=>{const d=document.createElement("div"),s=document.createElement("span"),x=document.createElement("button");s.textContent=k;x.className="sm";x.textContent="✕";
+  x.onclick=async()=>{x.disabled=true;try{await api("chatcfg/"+rot+"/"+encodeURIComponent(k)+".json",{method:"DELETE"});await cLer()}catch(e){x.disabled=false;alert(e.message)}};d.append(s,x);box.appendChild(d)})}
+function cDesenha(){const t=ccfg.modo==="todos";
+ $("cmodo").textContent=t?"Modo: TODOS podem falar (toque p/ só ADM)":"Modo: SÓ O ADM fala (toque p/ liberar todos)";
+ $("cmodot").textContent=t?"Todos falam, exceto os bloqueados.":"Todos só escutam. Só você e os IDs liberados falam.";
+ cLista("liblist",ccfg.lib,"lib");cLista("blqlist",ccfg.blq,"blq")}
+$("cmodo").onclick=async()=>{const n=ccfg.modo==="todos"?"adm":"todos";try{await api("chatcfg/modo.json",{method:"PUT",body:JSON.stringify(n)});ccfg.modo=n;cDesenha()}catch(e){$("cmodot").textContent=e.message}};
+async function cAdd(inp,rot,outro){const v=$(inp).value.trim().toUpperCase();if(!okId(v)){$(inp).focus();$("cmodot").textContent="ID inválido (6 caracteres).";return}
+ try{await api("chatcfg/"+rot+"/"+v+".json",{method:"PUT",body:"true"});await api("chatcfg/"+outro+"/"+v+".json",{method:"DELETE"});$(inp).value="";await cLer()}catch(e){$("cmodot").textContent=e.message}}
+$("libb").onclick=()=>cAdd("lib","lib","blq");$("blqb").onclick=()=>cAdd("blq","blq","lib");
+$("cmsgb").onclick=async()=>{const m=$("cmsg").value.trim().slice(0,120);if(!m)return;
+ try{await api("chat.json",{method:"POST",body:JSON.stringify({n:$("lnome").value.trim().slice(0,16)||"ADM",id:"ADM",m,adm:true,ts:{".sv":"timestamp"}})});$("cmsg").value="";atualizar()}catch(e){$("cmodot").textContent=e.message}};
+$("cmsg").addEventListener("keydown",e=>{if(e.key==="Enter")$("cmsgb").click()});
+EMJ.forEach(e=>{const b=document.createElement("button");b.className="sm";b.style.fontSize="20px";b.textContent=e;
+ b.onclick=()=>api("reacoes/ADM.json",{method:"PUT",body:JSON.stringify({e,n:$("lnome").value.trim().slice(0,10)||"ADM",ts:{".sv":"timestamp"}})}).catch(er=>{$("cmodot").textContent=er.message});$("emj").appendChild(b)});
 function build(){
- atualizar();
+ cLer();atualizar();
  $("rar").innerHTML="";$("evs").innerHTML="";
  RAR.forEach(a=>{const b=document.createElement("button");b.style.background=a.c;b.textContent="Spawnar "+a.n;b.onclick=()=>send({t:"spawn",r:a.n},"Spawnar "+a.n);$("rar").appendChild(b)});
  EV.forEach(v=>{const b=document.createElement("button");b.textContent=v.e+" "+v.n+" x"+v.m;b.onclick=()=>send({t:"event",k:v.k},v.n);$("evs").appendChild(b)});

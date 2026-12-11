@@ -34,6 +34,8 @@ input:focus{border-color:var(--ac)}
 #log .ok{color:var(--ok)}#log .er{color:var(--er)}
 #err{color:var(--er);font-size:13px;min-height:18px;margin-top:8px}
 [hidden]{display:none!important}
+.lista{display:flex;flex-direction:column;gap:5px;max-height:240px;overflow:auto;font-size:13px;word-break:break-word}
+.lista>div{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#1a1d27;padding:7px 10px;border-radius:8px}
 </style>
 </head>
 <body>
@@ -56,6 +58,13 @@ input:focus{border-color:var(--ac)}
 </section>
 
 <div id="panel" hidden>
+ <section class="card" style="margin-bottom:12px">
+  <h2>🚀 Lobby de lançamento</h2>
+  <input id="lnome" maxlength="16" placeholder="Seu nome no lobby">
+  <div class="row" style="margin-top:8px"><button class="sm" id="labre" style="flex:1">1. Abrir lobby</button><button class="sm" id="lmic" style="flex:1">2. 🎤 Ligar microfone</button></div>
+  <button class="pri" id="lfim" style="width:100%;margin-top:8px">3. 🎉 Encerrar e abrir o jogo</button>
+  <p class="mut" id="lst" style="margin:8px 0 0">Lobby fechado.</p>
+ </section>
  <section class="card" style="margin-bottom:12px">
   <h2>Para quem enviar</h2>
   <div class="row"><input id="pid" maxlength="6" placeholder="ID do jogador" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="sm" id="pidx">Todos</button></div>
@@ -80,12 +89,21 @@ input:focus{border-color:var(--ac)}
  <section class="card" style="margin-top:12px">
   <h2>Mensagem na tela</h2>
   <div class="row"><input id="msg" maxlength="80" placeholder="Ex.: ADMIN ABUSE em 5 minutos!"><button class="pri" id="msgb">Enviar</button></div>
+  <button class="sm" id="msgoff" style="width:100%;margin-top:8px">✕ Tirar aviso da tela</button>
   <label>Tempo na tela dos jogadores</label>
   <div class="row"><input id="dur" type="number" min="1" inputmode="numeric" value="10"><select id="un" style="font:inherit;color:var(--tx);background:#14161c;border:1px solid #3a4054;border-radius:8px;padding:0 10px"><option value="1">segundos</option><option value="60">minutos</option></select></div>
   <div class="row" style="margin-top:8px">
    <button class="sm" data-d="10" style="flex:1">10s</button><button class="sm" data-d="30" style="flex:1">30s</button><button class="sm" data-d="60" style="flex:1">1 min</button><button class="sm" data-d="300" style="flex:1">5 min</button>
   </div>
   <p class="mut" style="margin:8px 0 0">De 2 segundos até 30 minutos. Os jogadores também podem tocar na caixa para fechar antes.</p>
+ </section>
+ <section class="card" style="margin-top:12px">
+  <h2>🏆 Quem pegou o MÍTICO (1 em 10.000)</h2>
+  <div id="raros" class="lista"><span class="mut">Ninguém ainda.</span></div>
+ </section>
+ <section class="card" style="margin-top:12px">
+  <h2>💬 Chat do jogo</h2>
+  <div id="chat" class="lista"><span class="mut">Sem mensagens.</span></div>
  </section>
  <section class="card" style="margin-top:12px">
   <h2>Comandos enviados</h2>
@@ -143,7 +161,52 @@ async function send(cmd,label){
  }catch(e){li.className="er";li.firstChild.textContent="✗ "+label+" — "+e.message;setSt("off","erro")}
 }
 
+async function api(path,opt){
+ const t=await token();
+ const r=await fetch(base()+"/"+path+(path.includes("?")?"&":"?")+(t?"auth="+encodeURIComponent(t):""),opt);
+ if(!r.ok)throw new Error(r.status===401||r.status===403?"sem permissão (atualize as regras do banco)":"HTTP "+r.status);
+ return r.json();
+}
+async function lista(no,vazio,linha){
+ const box=$(no);
+ try{
+  const d=await api(no+".json?orderBy=%22%24key%22&limitToLast=30")||{},ks=Object.keys(d).sort().reverse();
+  box.innerHTML="";if(!ks.length){box.innerHTML='<span class="mut"></span>';box.firstChild.textContent=vazio;return}
+  ks.forEach(k=>{const e=document.createElement("div"),s=document.createElement("span");s.textContent=linha(d[k]);e.appendChild(s);linha.extra&&linha.extra(e,k,d[k]);box.appendChild(e)});
+ }catch(e){box.innerHTML='<span class="mut"></span>';box.firstChild.textContent=e.message}
+}
+const quando=t=>t?new Date(t).toLocaleString("pt-BR",{day:"2-digit",month:"2-digit",hour:"2-digit",minute:"2-digit"}):"";
+const lRaro=v=>quando(v.ts)+" · "+(v.n||"sem apelido")+" (ID "+v.id+") · "+v.b+(v.adm?" · enviado/forçado":"");
+const lChat=v=>(v.n||"?")+" ("+v.id+"): "+v.m;
+lChat.extra=(e,k,v)=>{
+ const usar=document.createElement("button"),x=document.createElement("button");usar.className=x.className="sm";usar.textContent="ID";x.textContent="✕";
+ usar.onclick=()=>{$("pid").value=v.id||"";pidTxt();$("pid").scrollIntoView({block:"center"})};
+ x.onclick=async()=>{x.disabled=true;try{await api("chat/"+encodeURIComponent(k)+".json",{method:"DELETE"});e.remove()}catch(er){x.disabled=false;alert(er.message)}};
+ const g=document.createElement("span");g.style.cssText="display:flex;gap:5px";g.append(usar,x);e.appendChild(g)};
+/* ===== LOBBY ===== */
+let lsid=0,mic=null,seq=0;
+const lmsg=t=>{$("lst").textContent=t};
+const put=(p,v,m)=>api(p+".json",{method:m||"PUT",body:JSON.stringify(v)});
+$("labre").onclick=async()=>{try{await put("lobby",null);lsid=Date.now();await put("lobby/estado",{s:"aberto",sid:lsid,n:$("lnome").value.trim()||"ADM"});lmsg("Lobby aberto.")}catch(e){lmsg(e.message)}};
+function parar(){if(mic){const m=mic;mic=null;m.getTracks().forEach(t=>t.stop())}$("lmic").textContent="2. 🎤 Ligar microfone"}
+function grava(){
+ if(!mic)return;const r=new MediaRecorder(mic,{audioBitsPerSecond:24000}),p=[];
+ r.ondataavailable=e=>p.push(e.data);
+ r.onstop=()=>{if(!mic)return;grava();const f=new FileReader();f.onload=()=>put("lobby/a",{sid:lsid,seq:++seq,d:String(f.result).split("base64,")[1]}).catch(e=>lmsg("Áudio: "+e.message));f.readAsDataURL(new Blob(p,{type:r.mimeType}))};
+ r.start();setTimeout(()=>{if(r.state!=="inactive")r.stop()},1500);
+}
+$("lmic").onclick=async()=>{
+ if(mic){parar();lmsg("Microfone desligado.");return}
+ if(!lsid){lmsg("Abra o lobby primeiro.");return}
+ try{mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}});$("lmic").textContent="🔴 No ar (desligar)";lmsg("Falando para o lobby.");grava()}catch(e){lmsg("Não consegui usar o microfone: permita no navegador.")}
+};
+$("lfim").onclick=async()=>{if(!lsid){lmsg("Abra o lobby primeiro.");return}if($("lfim").dataset.ok!=="1"){$("lfim").dataset.ok="1";$("lfim").textContent="Toque de novo para confirmar";return}
+ parar();try{await put("lobby/estado",{s:"fim"},"PATCH");lmsg("Lobby encerrado.");$("lfim").textContent="3. 🎉 Encerrar e abrir o jogo";$("lfim").dataset.ok=""}catch(e){lmsg(e.message)}};
+setInterval(async()=>{if($("panel").hidden||document.hidden)return;try{const st=await api("lobby/estado.json");if(!st||st.s!=="aberto")return;lsid=st.sid;const p=await api("lobby/p.json")||{};if(!mic)lmsg("Lobby aberto: "+Object.keys(p).length+" pessoa(s).");else lmsg("No ar para "+Object.keys(p).length+" pessoa(s).")}catch(e){}},5000);
+function atualizar(){if($("panel").hidden||document.hidden)return;lista("raros","Ninguém ainda.",lRaro);lista("chat","Sem mensagens.",lChat)}
+setInterval(atualizar,5000);
 function build(){
+ atualizar();
  $("rar").innerHTML="";$("evs").innerHTML="";
  RAR.forEach(a=>{const b=document.createElement("button");b.style.background=a.c;b.textContent="Spawnar "+a.n;b.onclick=()=>send({t:"spawn",r:a.n},"Spawnar "+a.n);$("rar").appendChild(b)});
  EV.forEach(v=>{const b=document.createElement("button");b.textContent=v.e+" "+v.n+" x"+v.m;b.onclick=()=>send({t:"event",k:v.k},v.n);$("evs").appendChild(b)});
@@ -158,7 +221,7 @@ putDur(cfg.dur||10);
 const durMud=()=>{cfg.dur=getDur();putDur(cfg.dur);save()};
 $("dur").addEventListener("change",durMud);$("un").addEventListener("change",durMud);
 document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{putDur(+b.dataset.d);cfg.dur=+b.dataset.d;save()});
-$("msgb").onclick=msg;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")msg()});
+$("msgb").onclick=msg;$("msgoff").onclick=()=>send({t:"msgoff"},"Tirar aviso");$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")msg()});
 
 function show(){$("login").hidden=true;$("panel").hidden=false;setSt("on","conectado");build()}
 $("go").onclick=async()=>{

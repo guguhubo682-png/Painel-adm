@@ -80,12 +80,12 @@ input:focus{border-color:var(--ac)}
  <section class="card" style="margin-top:12px">
   <h2>Mensagem na tela</h2>
   <div class="row"><input id="msg" maxlength="80" placeholder="Ex.: ADMIN ABUSE em 5 minutos!"><button class="pri" id="msgb">Enviar</button></div>
-  <label>Tempo na tela dos jogadores (segundos)</label>
-  <input id="dur" type="number" min="2" max="300" inputmode="numeric" value="10">
+  <label>Tempo na tela dos jogadores</label>
+  <div class="row"><input id="dur" type="number" min="1" inputmode="numeric" value="10"><select id="un" style="font:inherit;color:var(--tx);background:#14161c;border:1px solid #3a4054;border-radius:8px;padding:0 10px"><option value="1">segundos</option><option value="60">minutos</option></select></div>
   <div class="row" style="margin-top:8px">
-   <button class="sm" data-d="5" style="flex:1">5s</button><button class="sm" data-d="10" style="flex:1">10s</button><button class="sm" data-d="30" style="flex:1">30s</button><button class="sm" data-d="60" style="flex:1">1 min</button>
+   <button class="sm" data-d="10" style="flex:1">10s</button><button class="sm" data-d="30" style="flex:1">30s</button><button class="sm" data-d="60" style="flex:1">1 min</button><button class="sm" data-d="300" style="flex:1">5 min</button>
   </div>
-  <p class="mut" style="margin:8px 0 0">Entre 2 e 300 segundos. Os jogadores também podem tocar na caixa para fechar antes.</p>
+  <p class="mut" style="margin:8px 0 0">De 2 segundos até 30 minutos. Os jogadores também podem tocar na caixa para fechar antes.</p>
  </section>
  <section class="card" style="margin-top:12px">
   <h2>Comandos enviados</h2>
@@ -151,11 +151,13 @@ function build(){
 const coin=n=>{n=Math.floor(+n);if(!(n>0)){$("coin").focus();return}send({t:"coins",n},"Moedas +"+n.toLocaleString("pt-BR"))};
 $("coinb").onclick=()=>coin($("coin").value);
 document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>coin(b.dataset.c));
-const getDur=()=>Math.min(300,Math.max(2,Math.floor(+$("dur").value)||10));
-const msg=()=>{const m=$("msg").value.trim();if(!m)return;const d=getDur();$("dur").value=d;cfg.dur=d;save();send({t:"msg",m:m.slice(0,80),d},"Mensagem ("+d+"s): "+m.slice(0,30));$("msg").value=""};
-$("dur").value=cfg.dur||10;
-$("dur").addEventListener("change",()=>{cfg.dur=getDur();$("dur").value=cfg.dur;save()});
-document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{$("dur").value=b.dataset.d;cfg.dur=+b.dataset.d;save()});
+const getDur=()=>Math.min(1800,Math.max(2,Math.round(+$("dur").value*+$("un").value)||10));
+const putDur=s=>{const m=s>=60&&s%60===0;$("un").value=m?"60":"1";$("dur").value=m?s/60:s};
+const msg=()=>{const m=$("msg").value.trim();if(!m)return;const d=getDur();putDur(d);cfg.dur=d;save();send({t:"msg",m:m.slice(0,80),d},"Mensagem ("+d+"s): "+m.slice(0,30));$("msg").value=""};
+putDur(cfg.dur||10);
+const durMud=()=>{cfg.dur=getDur();putDur(cfg.dur);save()};
+$("dur").addEventListener("change",durMud);$("un").addEventListener("change",durMud);
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{putDur(+b.dataset.d);cfg.dur=+b.dataset.d;save()});
 $("msgb").onclick=msg;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")msg()});
 
 function show(){$("login").hidden=true;$("panel").hidden=false;setSt("on","conectado");build()}

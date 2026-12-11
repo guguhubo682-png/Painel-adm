@@ -56,9 +56,15 @@ input:focus{border-color:var(--ac)}
 </section>
 
 <div id="panel" hidden>
+ <section class="card" style="margin-bottom:12px">
+  <h2>Para quem enviar</h2>
+  <div class="row"><input id="pid" maxlength="6" placeholder="ID do jogador" autocapitalize="characters" autocomplete="off" spellcheck="false"><button class="sm" id="pidx">Todos</button></div>
+  <p class="mut" id="pidt" style="margin:8px 0 0">Enviando para TODOS.</p>
+ </section>
  <section class="card">
   <h2>Spawnar bloco raro</h2>
   <div class="grid" id="rar"></div>
+  <button class="pri" id="rand" style="width:100%;margin-top:8px">🎲 Aleatório</button>
  </section>
  <section class="card" style="margin-top:12px">
   <h2>Eventos (60 s)</h2>
@@ -73,12 +79,18 @@ input:focus{border-color:var(--ac)}
  </section>
  <section class="card" style="margin-top:12px">
   <h2>Mensagem na tela</h2>
-  <div class="row"><input id="msg" maxlength="80" placeholder="Ex.: Evento começando!"><button class="pri" id="msgb">Enviar</button></div>
+  <div class="row"><input id="msg" maxlength="80" placeholder="Ex.: ADMIN ABUSE em 5 minutos!"><button class="pri" id="msgb">Enviar</button></div>
+  <label>Tempo na tela dos jogadores (segundos)</label>
+  <input id="dur" type="number" min="2" max="300" inputmode="numeric" value="10">
+  <div class="row" style="margin-top:8px">
+   <button class="sm" data-d="5" style="flex:1">5s</button><button class="sm" data-d="10" style="flex:1">10s</button><button class="sm" data-d="30" style="flex:1">30s</button><button class="sm" data-d="60" style="flex:1">1 min</button>
+  </div>
+  <p class="mut" style="margin:8px 0 0">Entre 2 e 300 segundos. Os jogadores também podem tocar na caixa para fechar antes.</p>
  </section>
  <section class="card" style="margin-top:12px">
   <h2>Comandos enviados</h2>
   <div id="log"><span class="mut">Nada enviado ainda.</span></div>
-  <p class="mut" style="margin:10px 0 0">Os comandos vão para todos os jogadores com o jogo aberto, em até ~2 s. Quem abre o jogo depois não recebe comandos antigos.</p>
+  <p class="mut" style="margin:10px 0 0">Os comandos vão para todos (ou só para o ID informado), com o jogo aberto, em até ~2 s. Quem abre o jogo depois não recebe comandos antigos.</p>
   <button class="sm" id="out" style="margin-top:10px">Sair</button>
  </section>
 </div>
@@ -88,7 +100,7 @@ const RAR=[{n:"MÍTICO",c:"#ff3df0"},{n:"LENDÁRIO",c:"#ffb300"},{n:"ÉPICO",c:"
 const EV=[{k:"ouro",n:"Chuva de Ouro",e:"💰",c:"#ffd23b",m:2},{k:"raio",n:"Tempestade",e:"⚡",c:"#7fd4ff",m:3},{k:"meteoro",n:"Meteoros",e:"☄️",c:"#ff6a2a",m:5},{k:"galaxia",n:"Galáxia",e:"🌌",c:"#c07cff",m:10}];
 const $=id=>document.getElementById(id);
 const LS="mi_adm";
-let cfg={url:"",key:"",email:"",idToken:"",refresh:"",exp:0};
+let cfg={url:"",key:"",email:"",idToken:"",refresh:"",exp:0,dur:10};
 try{Object.assign(cfg,JSON.parse(localStorage.getItem(LS)||"{}"))}catch(e){}
 const save=()=>{try{localStorage.setItem(LS,JSON.stringify(cfg))}catch(e){}};
 const base=()=>cfg.url.trim().replace(/\/+$/,"");
@@ -113,7 +125,13 @@ async function token(){
  if(!cfg.idToken||Date.now()>cfg.exp){if(!cfg.refresh)throw new Error("Sessão expirada. Entre de novo.");await refresh()}
  return cfg.idToken;
 }
+ const alvo=()=>$("pid").value.trim().toUpperCase();
+const pidTxt=()=>{const v=alvo();$("pidt").textContent=!v?"Enviando para TODOS.":/^[A-Z2-9]{6}$/.test(v)?"Enviando só para o ID "+v+".":"ID incompleto ou inválido (6 caracteres)."};
+$("pid").oninput=pidTxt;$("pidx").onclick=()=>{$("pid").value="";pidTxt()};
+$("rand").onclick=()=>send({t:"rand"},"Bloco aleatório");
 async function send(cmd,label){
+ const to=alvo();
+ if(to){if(!/^[A-Z2-9]{6}$/.test(to)){pidTxt();$("pid").scrollIntoView({block:"center"});$("pid").focus();return}cmd=Object.assign({},cmd,{to});label+=" → "+to}
  const li=document.createElement("div"),h=new Date().toLocaleTimeString("pt-BR");
  li.innerHTML="<span></span><span>"+h+"</span>";li.firstChild.textContent="… "+label;
  const lg=$("log");if(lg.querySelector(".mut"))lg.innerHTML="";lg.prepend(li);while(lg.children.length>30)lg.lastChild.remove();
@@ -133,7 +151,11 @@ function build(){
 const coin=n=>{n=Math.floor(+n);if(!(n>0)){$("coin").focus();return}send({t:"coins",n},"Moedas +"+n.toLocaleString("pt-BR"))};
 $("coinb").onclick=()=>coin($("coin").value);
 document.querySelectorAll("[data-c]").forEach(b=>b.onclick=()=>coin(b.dataset.c));
-const msg=()=>{const m=$("msg").value.trim();if(!m)return;send({t:"msg",m:m.slice(0,80)},"Mensagem: "+m.slice(0,30));$("msg").value=""};
+const getDur=()=>Math.min(300,Math.max(2,Math.floor(+$("dur").value)||10));
+const msg=()=>{const m=$("msg").value.trim();if(!m)return;const d=getDur();$("dur").value=d;cfg.dur=d;save();send({t:"msg",m:m.slice(0,80),d},"Mensagem ("+d+"s): "+m.slice(0,30));$("msg").value=""};
+$("dur").value=cfg.dur||10;
+$("dur").addEventListener("change",()=>{cfg.dur=getDur();$("dur").value=cfg.dur;save()});
+document.querySelectorAll("[data-d]").forEach(b=>b.onclick=()=>{$("dur").value=b.dataset.d;cfg.dur=+b.dataset.d;save()});
 $("msgb").onclick=msg;$("msg").addEventListener("keydown",e=>{if(e.key==="Enter")msg()});
 
 function show(){$("login").hidden=true;$("panel").hidden=false;setSt("on","conectado");build()}
